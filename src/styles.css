@@ -75,6 +75,7 @@
   --color-field: #ffffff;        /* input background */
   --color-line-strong: #b9c0cb;  /* border on hover / focused field */
   --color-ring: #15181d;         /* focus ring (`:focus-visible`) */
+  --color-live: #2f4bff;         /* 재생 중인 곡 표시에만 쓰는 포인트 색 */
 
   /* --- state colors: text-ok, bg-warn/15, border-danger … — never the only indicator --- */
   --color-ok: #1f7a4d;
@@ -300,3 +301,16 @@ a, button, [role="button"], summary { transition: color 0.18s, background-color 
   .owner-fade { animation: owner-fade-in 0.2s ease-out; }
   @media (min-width: 900px) { .owner-sheet { animation-name: owner-panel-in; } }
 }
+
+/* 재생 중 막대 */
+.bar { height: 100%; transform-origin: bottom; animation: bar 0.9s ease-in-out infinite alternate; }
+@keyframes bar { from { transform: scaleY(0.25); } to { transform: scaleY(1); } }
+
+/* 글상자 안에 들어가는 입력칸: 바깥 상자가 테두리를 맡는다 */
+input.bare { border: 0; min-height: 0; background: transparent; outline: none; border-radius: 0; }
+input.bare:hover, input.bare:focus-visible { border: 0; }
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+dialog :is(input:not([type="checkbox"], [type="radio"]), select) { width: 100%; min-width: 0; }
+/* 오른쪽 끝에서 태그 줄이 잘리는 것을 부드럽게 */
+.fade-end { mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent); }

@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <title>우리반 노래추천</title>
+    <script>
+      // …/admin 으로 바로 들어오면 #/admin 으로, 그 밖에 없는 주소는 첫 화면으로 보낸다.
+      var p = location.pathname, m = p.match(/^(.*\/)admin\/?$/);
+      var root = m ? m[1] : /github\.io$/.test(location.hostname) ? "/" + p.split("/")[1] + "/" : "/";
+      location.replace(root + (m ? "#/admin" : ""));
+    </script>
+  </head>
+  <body></body>
+</html>

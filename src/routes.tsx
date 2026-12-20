@@ -1,18 +1,15 @@
 import type { RouteObject } from "react-router";
 import App from "./App";
-import Admin from "./pages/Admin";
 import Home from "./pages/Home";
 
 // Every page of the app is listed here, and only here. main.tsx builds the router from this
 // array and exposes it as window.__baze.routes so the BAZE preview can list the pages.
-// App (src/App.tsx) is the shell around every page; it renders the current page in <Outlet />.
-// A page only the owner opens carries handle: { owner: true }: the preview's page list groups it
-// apart from the visitor pages. The owner layer is in src/owner/ (src/owner/OWNER.md).
+// #/admin 은 화면에 링크가 없는 숨겨진 입구: 같은 화면에 관리자 비밀번호 창을 먼저 연다.
 export const routes: RouteObject[] = [
   {
     element: <App />,
     children: [
-      { path: "/admin", element: <Admin />, handle: { owner: true } },
+      { path: "/admin", element: <Home startLogin /> },
       { path: "*", element: <Home /> },
     ],
   },
