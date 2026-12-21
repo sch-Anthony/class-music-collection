@@ -4,7 +4,7 @@
 - 이름: 최애노래공유하기(처음 이름은 우리반 노래추천, 사용자가 바꿨다). 같은 반 친구들이 노래 링크를 추천하고, 폴더와 태그로 모인 노래를 사이트 안에서 바로 듣는다.
 - 화면은 첫 화면 하나(`src/pages/Home.tsx`). 주소는 `#/` 방식(서버가 없는 GitHub 에 올리기 때문). `#/admin` 은 관리자 비밀번호 창을 먼저 여는 숨은 입구이고, 예전 `/admin` 주소는 `#/admin` 으로 옮겨진다.
 - 서버는 없다. 화면이 Supabase(프로젝트 `class-music-collection`, 서울)에 바로 말한다. 주소와 공개 키는 `src/lib/supabase.ts` 에 있다(브라우저에 두어도 되는 키).
-- 게시: GitHub Pages `https://sch-anthony.github.io/our-class-songs/`. 저장소 `sch-Anthony/our-class-songs`(공개). `main` 에 소스, `gh-pages` 에 빌드 결과를 올린다. 고친 뒤에는 `npm run build` 후 `dist` 를 `gh-pages` 에 새 커밋으로 올려야 링크에 반영된다.
+- 게시: GitHub Pages `https://sch-anthony.github.io/class-music-collection/`. 저장소 `sch-Anthony/class-music-collection`(공개, 처음엔 our-class-songs 였고 사용자가 이름을 바꿨다). `main` 에 소스, `gh-pages` 에 빌드 결과를 올린다. 고친 뒤에는 `npm run build` 후 `dist` 를 `gh-pages` 에 새 커밋으로 올려야 링크에 반영된다.
 - 추천하기(+): 링크, 장르(필수, 하나), 태그(여러 개), 닉네임·한마디(선택). 링크를 붙이면 브라우저가 유튜브·스포티파이·사운드클라우드의 공개 정보로 제목·가수·표지를 채운다.
 - 지원하는 링크: 유튜브(사이트 안 플레이어, 끝나면 다음 곡), 스포티파이·사운드클라우드·애플뮤직(끼워 넣은 플레이어), .mp3 .m4a .wav 등 오디오 파일 주소(직접 재생), 그 밖의 링크는 목록에 올라가고 새 창에서 연다. 파일 올리기는 없다.
 - 폴더: 처음 장르 이름으로 12개가 만들어져 있다. 새 추천은 장르와 같은 이름의 폴더에 자동으로 들어가고, 없으면 "전체"에만 보인다. 폴더 안에 폴더를 둘 수 있고, 폴더를 지우면 안의 노래와 폴더는 위로 올라간다.
