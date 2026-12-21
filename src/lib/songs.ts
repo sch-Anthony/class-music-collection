@@ -1,10 +1,7 @@
-// 노래 링크 해석, 장르 목록, 표지 주소. 화면과 Worker 가 같이 쓴다(그래서 브라우저·Worker 전용 API 를 쓰지 않는다).
+// 노래 링크 해석과 표지 주소.
 
 export type Provider = "youtube" | "spotify" | "soundcloud" | "apple" | "audio" | "link";
 export type Parsed = { provider: Provider; id: string; url: string };
-
-/** 노래를 추천할 때 고르는 장르. 처음 열 때 같은 이름의 폴더도 만들어진다. */
-export const GENRES = ["K-POP", "팝", "힙합", "R&B", "발라드", "록", "인디", "일렉트로닉", "재즈", "클래식", "OST", "기타"];
 
 const AUDIO_FILE = /\.(mp3|m4a|aac|wav|ogg|oga|opus|flac)$/i;
 const YT_HOSTS = ["youtube.com", "m.youtube.com", "music.youtube.com", "youtube-nocookie.com"];

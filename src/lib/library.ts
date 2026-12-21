@@ -1,9 +1,9 @@
 // 노래·폴더 목록을 불러오고, 추천 보내기와 관리자 로그인·편집을 한곳에 모았다. 모두 Supabase 에 직접 말한다.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { AppError, LOGIN_LOST } from "./errors";
 import { lookupMeta } from "./lookup";
-import { GENRES, parseLink } from "./songs";
+import { parseLink } from "./songs";
 import { ADMIN_EMAIL, SONG_FILE_BUCKET, SONG_FILE_PREFIX, supabase } from "./supabase";
 
 export type Song = {
@@ -11,8 +11,35 @@ export type Song = {
   tags: string[]; folder_id: number | null; thumb: string; who: string; note: string; created_at: string;
 };
 export type Folder = { id: number; name: string; parent_id: number | null };
-export type SongInput = { url: string; title: string; artist: string; genre: string; tags: string[]; who: string; note: string };
-type SongPatch = Partial<SongInput> & { folder_id?: number | null; thumb?: string };
+export type SongInput = { url: string; title: string; artist: string; tags: string[]; who: string; note: string };
+type SongPatch = Partial<SongInput> & { folder_id?: number | null; genre?: string; thumb?: string };
+
+const GENRE_SEP = " - ";
+
+/** 폴더의 이름 길: 바깥 폴더부터 " - " 로 이어 붙인다(예: "록 - 얼터너티브"). 없는 폴더면 빈 글자. */
+export function folderLabel(folders: Folder[], id: number | null): string {
+  const names: string[] = [];
+  for (let cur = id, n = 0; cur !== null && n < 10; n++) {
+    const f = folders.find(x => x.id === cur);
+    if (!f) return "";
+    names.unshift(f.name);
+    cur = f.parent_id;
+  }
+  return names.join(GENRE_SEP);
+}
+
+/** 장르로 고를 수 있는 폴더: 안쪽 폴더가 없는 폴더만, 폴더 나무 순서대로. 안쪽 폴더가 있으면 "바깥 - 안쪽" 으로 적는다. */
+export function genreOptions(folders: Folder[], also?: number | null): { id: number; label: string }[] {
+  const out: { id: number; label: string }[] = [];
+  const walk = (parent: number | null) => {
+    for (const f of folders.filter(x => x.parent_id === parent)) {
+      if (!folders.some(x => x.parent_id === f.id) || f.id === also) out.push({ id: f.id, label: folderLabel(folders, f.id) });
+      walk(f.id);
+    }
+  };
+  walk(null);
+  return out;
+}
 
 /** Supabase 가 돌려준 오류를 화면 문장으로 바꿔 던진다. */
 function fail(e: { code?: string; message?: string } | null): never {
@@ -49,7 +76,12 @@ export function useLibrary() {
     } catch { setError("목록을 불러오지 못했어요"); }
   }, []);
   useEffect(() => { void reload(); }, [reload]);
-  return { songs: data?.songs ?? [], folders: data?.folders ?? [], loading: !data && !error, error, reload };
+  // 장르는 노래가 들어 있는 폴더의 이름 길을 따른다(폴더 이름을 바꾸거나 옮겨도 바로 따라간다)
+  const songs = useMemo(
+    () => (data?.songs ?? []).map(s => (s.folder_id === null ? s : { ...s, genre: folderLabel(data!.folders, s.folder_id) || s.genre })),
+    [data],
+  );
+  return { songs, folders: data?.folders ?? [], loading: !data && !error, error, reload };
 }
 
 const isAdmin = (s: Session | null) => s?.user.app_metadata?.role === "admin";
@@ -94,7 +126,7 @@ export const adminApi = {
       row.title = title;
     }
     if (patch.artist !== undefined) row.artist = patch.artist.trim().slice(0, 60);
-    if (patch.genre !== undefined) row.genre = patch.genre.trim().slice(0, 20);
+    if (patch.genre !== undefined) row.genre = patch.genre.trim().slice(0, 80);
     if (patch.tags !== undefined) row.tags = cleanTags(patch.tags);
     if (patch.who !== undefined) row.who = patch.who.trim().slice(0, 20);
     if (patch.note !== undefined) row.note = patch.note.trim().slice(0, 80);
@@ -159,10 +191,9 @@ export async function uploadSongFile(file: File): Promise<string> {
 }
 
 /** 노래 추천(누구나). 제목을 비워 두면 링크에서 읽어 온 것을 쓴다. */
-export async function addSong(input: SongInput & { thumb?: string }) {
+export async function addSong(input: SongInput & { folder_id: number | null; thumb?: string }) {
   const p = parseLink(input.url);
   if (!p) throw new AppError("노래 링크를 확인해 주세요");
-  if (!GENRES.includes(input.genre)) throw new AppError("장르를 골라 주세요");
   let { title, artist, thumb } = { title: input.title.trim(), artist: input.artist.trim(), thumb: input.thumb ?? "" };
   if (!title || !thumb) {
     const m = await lookupMeta(p);
@@ -172,7 +203,7 @@ export async function addSong(input: SongInput & { thumb?: string }) {
   }
   if (!title) throw new AppError("제목을 적어 주세요");
   const { error } = await supabase.rpc("add_song", {
-    p_url: p.url, p_provider: p.provider, p_title: title.slice(0, 100), p_artist: artist.slice(0, 60), p_genre: input.genre,
+    p_url: p.url, p_provider: p.provider, p_title: title.slice(0, 100), p_artist: artist.slice(0, 60), p_folder_id: input.folder_id,
     p_tags: cleanTags(input.tags), p_thumb: p.provider === "youtube" ? "" : thumb, p_who: input.who.trim().slice(0, 20), p_note: input.note.trim().slice(0, 80),
   });
   if (error) fail(error);

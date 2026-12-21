@@ -1,47 +1,40 @@
 // 노래 추천(누구나)과 노래 수정(관리자)에 같이 쓰는 양식.
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Check, FileAudio, Music2, Trash2, Upload, X } from "lucide-react";
-import { addSong, adminApi, checkSongFile, MAX_FILE_MB, uploadSongFile, type Folder, type Song } from "../lib/library";
+import { addSong, adminApi, checkSongFile, folderLabel, genreOptions, MAX_FILE_MB, uploadSongFile, type Folder, type Song } from "../lib/library";
 import { lookupMeta } from "../lib/lookup";
-import { GENRES, parseLink, thumbOf } from "../lib/songs";
+import { parseLink, thumbOf } from "../lib/songs";
 import { ownerApiError } from "../lib/errors";
 import { Chip, Field, IconButton } from "./ui";
 
 type Props = {
   song?: Song;            // 있으면 수정, 없으면 새 추천
-  admin: boolean;
   folders: Folder[];
+  foldersState: "loading" | "error" | "ready"; // 폴더가 아직 안 왔는데 "폴더가 없다"고 말하지 않게
   popularTags: string[];  // 태그를 고르기 쉽게 보여 줄 자주 쓰인 태그
   onDone: (message: string) => void;
 };
 
-/** 폴더 선택 칸에 보여 줄 이름: 안쪽 폴더일수록 들여쓴다. */
-function folderOptions(folders: Folder[]) {
-  const out: { id: number; label: string }[] = [];
-  const walk = (parent: number | null, depth: number) => {
-    for (const f of folders.filter(x => x.parent_id === parent)) {
-      out.push({ id: f.id, label: `${"　".repeat(depth)}${f.name}` });
-      walk(f.id, depth + 1);
-    }
-  };
-  walk(null, 0);
-  return out;
+function GenreButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: string }) {
+  return (
+    <button type="button" aria-pressed={active} onClick={onClick}
+      className={`h-9 rounded-full border px-3.5 text-step--1 ${active ? "border-ink bg-ink text-on-accent" : "border-line text-ink-2 hover:border-line-strong"}`}>{children}</button>
+  );
 }
 
 const titleFromFile = (name: string) => name.replace(/\.[^.]+$/, "").replace(/_+/g, " ").trim().slice(0, 100);
 const fileKey = (f: File) => `${f.name}:${f.size}:${f.lastModified}`;
 const sizeText = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)}MB` : `${Math.max(1, Math.round(n / 1024))}KB`);
 
-export function SongForm({ song, admin, folders, popularTags, onDone }: Props) {
+export function SongForm({ song, folders, foldersState, popularTags, onDone }: Props) {
   const [url, setUrl] = useState(song?.url ?? "");
   const [title, setTitle] = useState(song?.title ?? "");
   const [artist, setArtist] = useState(song?.artist ?? "");
-  const [genre, setGenre] = useState(song?.genre ?? "");
+  const [folder, setFolder] = useState<number | null>(song?.folder_id ?? null); // 장르 = 폴더
   const [tags, setTags] = useState<string[]>(song?.tags ?? []);
   const [tagText, setTagText] = useState("");
   const [who, setWho] = useState(song?.who ?? "");
   const [note, setNote] = useState(song?.note ?? "");
-  const [folder, setFolder] = useState(song?.folder_id == null ? "" : String(song.folder_id));
   const [thumb, setThumb] = useState(song ? thumbOf(song) : "");
   const [touched, setTouched] = useState({ title: !!song, artist: !!song });
   const [error, setError] = useState("");
@@ -79,6 +72,9 @@ export function SongForm({ song, admin, folders, popularTags, onDone }: Props) {
     if (!touchedNow.current.title) setTitle(titleFromFile(f.name));
   };
 
+  // 장르로 고를 수 있는 폴더(안쪽 폴더가 있으면 "바깥 - 안쪽"). 고치는 중인 노래가 이미 들어 있는 폴더는 늘 보인다.
+  const options = genreOptions(folders, song?.folder_id);
+
   const addTag = (raw: string) => {
     const t = raw.trim().replace(/^#+/, "").slice(0, 20);
     if (t && !tags.includes(t) && tags.length < 8) setTags([...tags, t]);
@@ -94,7 +90,8 @@ export function SongForm({ song, admin, folders, popularTags, onDone }: Props) {
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!file && !parseLink(url)) return setError("노래 링크를 붙여 넣거나 파일을 골라 주세요");
-    if (!genre) return setError("장르를 하나 골라 주세요");
+    if (folder === null && foldersState !== "ready" && !song) return setError("장르를 아직 불러오는 중이에요. 잠시 뒤 다시 눌러 주세요");
+    if (folder === null && options.length && !(song && song.folder_id === null)) return setError("장르를 하나 골라 주세요");
     setBusy(true);
     setError("");
     try {
@@ -104,12 +101,12 @@ export function SongForm({ song, admin, folders, popularTags, onDone }: Props) {
         if (uploaded.current?.key !== key) uploaded.current = { key, url: await uploadSongFile(file) };
         link = uploaded.current.url;
       }
-      const body = { url: link, title: title.trim() || (file ? titleFromFile(file.name) : ""), artist: artist.trim(), genre, tags: addTag(tagText), who: who.trim(), note: note.trim(), thumb };
+      const body = { url: link, title: title.trim() || (file ? titleFromFile(file.name) : ""), artist: artist.trim(), tags: addTag(tagText), who: who.trim(), note: note.trim(), thumb };
       if (song) {
-        await adminApi.editSong(song.id, { ...body, folder_id: folder === "" ? null : Number(folder) });
+        await adminApi.editSong(song.id, { ...body, folder_id: folder, genre: folder === null ? song.genre : folderLabel(folders, folder) });
         onDone("저장했어요");
       } else {
-        await addSong(body);
+        await addSong({ ...body, folder_id: folder });
         onDone("추천했어요");
       }
     } catch (err) {
@@ -125,7 +122,7 @@ export function SongForm({ song, admin, folders, popularTags, onDone }: Props) {
     try { await adminApi.deleteSong(song.id, song.url); onDone("지웠어요"); } catch (err) { setError(ownerApiError(err)); setBusy(false); }
   }
 
-  const suggestions = popularTags.filter(t => !tags.includes(t) && !GENRES.includes(t)).slice(0, 8);
+  const suggestions = popularTags.filter(t => !tags.includes(t)).slice(0, 8);
 
   return (
     <form onSubmit={submit} className="grid gap-4" noValidate>
@@ -168,13 +165,17 @@ export function SongForm({ song, admin, folders, popularTags, onDone }: Props) {
       </div>
 
       <div className="grid gap-1.5" role="group" aria-label="장르">
-        <span className="text-step--1 text-ink-3">장르 *</span>
-        <div className="flex flex-wrap gap-1.5">
-          {(admin && genre && !GENRES.includes(genre) ? [...GENRES, genre] : GENRES).map(g => (
-            <button key={g} type="button" aria-pressed={genre === g} onClick={() => setGenre(g)}
-              className={`h-9 rounded-full border px-3.5 text-step--1 ${genre === g ? "border-ink bg-ink text-on-accent" : "border-line text-ink-2 hover:border-line-strong"}`}>{g}</button>
-          ))}
-        </div>
+        <span className="text-step--1 text-ink-3">{options.length || song || foldersState !== "ready" ? "장르 *" : "장르"}</span>
+        {options.length || song ? (
+          <div className="flex flex-wrap gap-1.5">
+            {song && <GenreButton active={folder === null} onClick={() => setFolder(null)}>폴더 없음</GenreButton>}
+            {options.map(o => <GenreButton key={o.id} active={folder === o.id} onClick={() => setFolder(o.id)}>{o.label}</GenreButton>)}
+          </div>
+        ) : (
+          <p className="text-step--1 text-ink-3" role="status">
+            {foldersState === "loading" ? "장르를 불러오고 있어요…" : foldersState === "error" ? "장르를 불러오지 못했어요. 창을 닫고 다시 열어 주세요." : "아직 폴더가 없어요. 폴더가 생기면 여기서 장르로 고를 수 있어요."}
+          </p>
+        )}
       </div>
 
       <div className="grid gap-1.5">
@@ -200,15 +201,6 @@ export function SongForm({ song, admin, folders, popularTags, onDone }: Props) {
         <Field label="닉네임"><input value={who} onChange={e => setWho(e.target.value)} maxLength={20} className="px-3" /></Field>
         <Field label="한마디"><input value={note} onChange={e => setNote(e.target.value)} maxLength={80} className="px-3" /></Field>
       </div>
-
-      {song && (
-        <Field label="폴더">
-          <select value={folder} onChange={e => setFolder(e.target.value)} className="px-3">
-            <option value="">폴더 없음 (전체에만)</option>
-            {folderOptions(folders).map(f => <option key={f.id} value={f.id}>{f.label}</option>)}
-          </select>
-        </Field>
-      )}
 
       {error && <p className="text-step--1 text-danger" role="alert">{error}</p>}
       {busy && file && !error && <p className="text-step--1 text-ink-3" role="status">파일을 올리고 있어요…</p>}

@@ -11,7 +11,7 @@ import { SongRow } from "../components/SongRow";
 import { Chip, IconButton, Sheet } from "../components/ui";
 import { content } from "../content";
 import { ownerApiError } from "../lib/errors";
-import { adminApi, useAdmin, useLibrary, type Folder, type Song } from "../lib/library";
+import { adminApi, folderLabel, useAdmin, useLibrary, type Folder, type Song } from "../lib/library";
 import { tagsOf } from "../lib/songs";
 
 type Open =
@@ -102,7 +102,7 @@ export default function Home({ startLogin = false }: { startLogin?: boolean }) {
   const toggleTag = (t: string) => setPicked(p => (p.includes(t) ? p.filter(x => x !== t) : [...p, t]));
   const done = (message: string) => { setOpen(null); say(message); void lib.reload(); };
   const moveSong = async (songId: number, folderId: number | null) => {
-    try { await adminApi.editSong(songId, { folder_id: folderId }); say("옮겼어요"); void lib.reload(); } catch (e) { say(ownerApiError(e)); }
+    try { await adminApi.editSong(songId, { folder_id: folderId, ...(folderId === null ? {} : { genre: folderLabel(lib.folders, folderId) }) }); say("옮겼어요"); void lib.reload(); } catch (e) { say(ownerApiError(e)); }
   };
 
   const current = folder === null ? null : lib.folders.find(f => f.id === folder) ?? null;
@@ -182,8 +182,8 @@ export default function Home({ startLogin = false }: { startLogin?: boolean }) {
 
       {now && <Player song={now} playing={playing} setPlaying={setPlaying} shuffle={shuffle} onShuffle={() => setShuffle(v => !v)} onPrev={() => step(-1)} onNext={() => step(1)} onClose={() => { setNowId(null); setPlaying(false); }} />}
 
-      {open?.kind === "add" && <Sheet title="노래 추천" onClose={() => setOpen(null)}><SongForm admin={admin} folders={lib.folders} popularTags={popularTags} onDone={done} /></Sheet>}
-      {open?.kind === "edit" && <Sheet title="노래 고치기" onClose={() => setOpen(null)}><SongForm song={open.song} admin={admin} folders={lib.folders} popularTags={popularTags} onDone={done} /></Sheet>}
+      {open?.kind === "add" && <Sheet title="노래 추천" onClose={() => setOpen(null)}><SongForm folders={lib.folders} foldersState={lib.error ? "error" : lib.loading ? "loading" : "ready"} popularTags={popularTags} onDone={done} /></Sheet>}
+      {open?.kind === "edit" && <Sheet title="노래 고치기" onClose={() => setOpen(null)}><SongForm song={open.song} folders={lib.folders} foldersState={lib.error ? "error" : lib.loading ? "loading" : "ready"} popularTags={popularTags} onDone={done} /></Sheet>}
       {open?.kind === "folder" && <Sheet title={open.folder ? "폴더 고치기" : "새 폴더"} onClose={() => setOpen(null)}><FolderForm folder={open.folder} parentId={open.parent} folders={lib.folders} onDone={done} /></Sheet>}
       {open?.kind === "login" && <Sheet title="관리자" onClose={() => setOpen(null)}><LoginForm onLogin={login} onDone={() => { setOpen(null); say("관리자로 들어왔어요"); }} /></Sheet>}
 
