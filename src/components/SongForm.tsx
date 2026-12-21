@@ -1,7 +1,7 @@
 // 노래 추천(누구나)과 노래 수정(관리자)에 같이 쓰는 양식.
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { Check, Music2, Trash2, X } from "lucide-react";
-import { addSong, adminApi, type Folder, type Song } from "../lib/library";
+import { Check, FileAudio, Music2, Trash2, Upload, X } from "lucide-react";
+import { addSong, adminApi, checkSongFile, MAX_FILE_MB, uploadSongFile, type Folder, type Song } from "../lib/library";
 import { lookupMeta } from "../lib/lookup";
 import { GENRES, parseLink, thumbOf } from "../lib/songs";
 import { ownerApiError } from "../lib/errors";
@@ -28,6 +28,10 @@ function folderOptions(folders: Folder[]) {
   return out;
 }
 
+const titleFromFile = (name: string) => name.replace(/\.[^.]+$/, "").replace(/_+/g, " ").trim().slice(0, 100);
+const fileKey = (f: File) => `${f.name}:${f.size}:${f.lastModified}`;
+const sizeText = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)}MB` : `${Math.max(1, Math.round(n / 1024))}KB`);
+
 export function SongForm({ song, admin, folders, popularTags, onDone }: Props) {
   const [url, setUrl] = useState(song?.url ?? "");
   const [title, setTitle] = useState(song?.title ?? "");
@@ -43,6 +47,8 @@ export function SongForm({ song, admin, folders, popularTags, onDone }: Props) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [armed, setArmed] = useState(false);
+  const [file, setFile] = useState<File | null>(null);
+  const uploaded = useRef<{ key: string; url: string } | null>(null); // 올린 뒤 추천이 실패해도 다시 올리지 않게 기억해 둔다
 
   // 링크를 붙여 넣으면 잠시 뒤 제목·가수·표지를 알아서 채운다(직접 고친 칸은 건드리지 않는다).
   const touchedNow = useRef(touched);
@@ -62,6 +68,17 @@ export function SongForm({ song, admin, folders, popularTags, onDone }: Props) {
     return () => { live = false; clearTimeout(timer); };
   }, [url, song?.url]);
 
+  const pickFile = (f: File | undefined) => {
+    if (!f) return;
+    const bad = checkSongFile(f);
+    if (bad) return setError(bad);
+    setError("");
+    setFile(f);
+    setUrl("");
+    setThumb("");
+    if (!touchedNow.current.title) setTitle(titleFromFile(f.name));
+  };
+
   const addTag = (raw: string) => {
     const t = raw.trim().replace(/^#+/, "").slice(0, 20);
     if (t && !tags.includes(t) && tags.length < 8) setTags([...tags, t]);
@@ -76,12 +93,18 @@ export function SongForm({ song, admin, folders, popularTags, onDone }: Props) {
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (!parseLink(url)) return setError("노래 링크를 붙여 넣어 주세요");
+    if (!file && !parseLink(url)) return setError("노래 링크를 붙여 넣거나 파일을 골라 주세요");
     if (!genre) return setError("장르를 하나 골라 주세요");
     setBusy(true);
     setError("");
-    const body = { url: url.trim(), title: title.trim(), artist: artist.trim(), genre, tags: addTag(tagText), who: who.trim(), note: note.trim(), thumb };
     try {
+      let link = url.trim();
+      if (file) {
+        const key = fileKey(file);
+        if (uploaded.current?.key !== key) uploaded.current = { key, url: await uploadSongFile(file) };
+        link = uploaded.current.url;
+      }
+      const body = { url: link, title: title.trim() || (file ? titleFromFile(file.name) : ""), artist: artist.trim(), genre, tags: addTag(tagText), who: who.trim(), note: note.trim(), thumb };
       if (song) {
         await adminApi.editSong(song.id, { ...body, folder_id: folder === "" ? null : Number(folder) });
         onDone("저장했어요");
@@ -99,7 +122,7 @@ export function SongForm({ song, admin, folders, popularTags, onDone }: Props) {
     if (!song) return;
     if (!armed) return setArmed(true);
     setBusy(true);
-    try { await adminApi.deleteSong(song.id); onDone("지웠어요"); } catch (err) { setError(ownerApiError(err)); setBusy(false); }
+    try { await adminApi.deleteSong(song.id, song.url); onDone("지웠어요"); } catch (err) { setError(ownerApiError(err)); setBusy(false); }
   }
 
   const suggestions = popularTags.filter(t => !tags.includes(t) && !GENRES.includes(t)).slice(0, 8);
@@ -112,10 +135,32 @@ export function SongForm({ song, admin, folders, popularTags, onDone }: Props) {
         </span>
         <div className="min-w-0 flex-1">
           <Field label="링크 *">
-            <input value={url} onChange={e => setUrl(e.target.value)} inputMode="url" autoComplete="off" placeholder="유튜브 · 스포티파이 · 사운드클라우드 · mp3 주소" className="px-3" />
+            <input value={url} onChange={e => setUrl(e.target.value)} inputMode="url" autoComplete="off" disabled={!!file}
+              placeholder={file ? "고른 파일을 올려요" : "유튜브 · 스포티파이 · 사운드클라우드 · mp3 주소"} className="px-3 disabled:opacity-50" />
           </Field>
         </div>
       </div>
+
+      {!song && (
+        <div className="grid gap-1.5">
+          <span className="text-step--1 text-ink-3">또는 파일 올리기</span>
+          {file ? (
+            <div className="flex h-12 items-center gap-2.5 rounded-control border border-line pl-3 pr-1">
+              <FileAudio size={18} className="shrink-0 text-ink-2" />
+              <span className="min-w-0 flex-1 truncate text-step--1">{file.name}</span>
+              <span className="shrink-0 text-step--1 tabular-nums text-ink-3">{sizeText(file.size)}</span>
+              <IconButton label="파일 빼기" onClick={() => setFile(null)} disabled={busy}><X size={18} /></IconButton>
+            </div>
+          ) : (
+            <label className="flex min-h-12 cursor-pointer flex-wrap items-center justify-center gap-x-2.5 gap-y-0.5 rounded-control border border-dashed border-line px-3 py-2 text-step--1 text-ink-2 hover:border-line-strong focus-within:border-line-strong focus-within:ring-2 focus-within:ring-live">
+              <Upload size={18} className="shrink-0" />
+              <span>오디오 파일 고르기</span>
+              <span className="text-ink-3">mp3 · m4a · wav · flac · ogg, {MAX_FILE_MB}MB 이하</span>
+              <input type="file" accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.oga,.opus,.flac" className="sr-only" onChange={e => { pickFile(e.target.files?.[0]); e.target.value = ""; }} />
+            </label>
+          )}
+        </div>
+      )}
 
       <div className="grid grid-cols-2 gap-3">
         <Field label="제목"><input value={title} onChange={e => { setTitle(e.target.value); setTouched(t => ({ ...t, title: true })); }} maxLength={100} className="px-3" /></Field>
@@ -166,6 +211,7 @@ export function SongForm({ song, admin, folders, popularTags, onDone }: Props) {
       )}
 
       {error && <p className="text-step--1 text-danger" role="alert">{error}</p>}
+      {busy && file && !error && <p className="text-step--1 text-ink-3" role="status">파일을 올리고 있어요…</p>}
 
       <div className="flex items-center justify-between">
         {song ? (

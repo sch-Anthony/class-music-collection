@@ -26,10 +26,11 @@ export function FolderTree({ folders, counts, active, admin, onPick, onEdit, onD
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, folders]);
 
-  // 새로 만든 폴더가 보이도록 그 바깥 폴더를 펼친다
+  // 새로 만든 폴더가 보이도록 그 바깥 폴더를 펼친다(처음 불러올 때는 모두 접어 둔다)
   const seen = useRef<Set<number> | null>(null);
   useEffect(() => {
-    const fresh = folders.filter(f => seen.current && !seen.current.has(f.id) && f.parent_id !== null).map(f => f.parent_id as number);
+    // 처음 불러온 목록(seen 이 비어 있을 때)은 새 폴더가 아니니 접어 둔다
+    const fresh = folders.filter(f => seen.current?.size && !seen.current.has(f.id) && f.parent_id !== null).map(f => f.parent_id as number);
     if (fresh.length) setOpen(o => new Set([...o, ...fresh]));
     seen.current = new Set(folders.map(f => f.id));
   }, [folders]);

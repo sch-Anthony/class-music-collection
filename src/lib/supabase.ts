@@ -5,6 +5,10 @@ import { createClient } from "@supabase/supabase-js";
 const URL = "https://exyfjsykysymuszrxrye.supabase.co";
 const PUBLISHABLE_KEY = "sb_publishable_GNr-wzQZJ6zM8aIKd0S3-Q_qOLKIfNf";
 
+/** 올린 노래 파일이 놓이는 보관함 이름과, 그 파일을 들을 때 쓰는 주소의 앞부분. */
+export const SONG_FILE_BUCKET = "song-files";
+export const SONG_FILE_PREFIX = `${URL}/storage/v1/object/public/${SONG_FILE_BUCKET}/`;
+
 /** 관리자 계정의 이메일. 화면에는 비밀번호만 묻고, 이 주소는 코드가 대신 보낸다. */
 export const ADMIN_EMAIL = "admin@class-music.invalid";
 

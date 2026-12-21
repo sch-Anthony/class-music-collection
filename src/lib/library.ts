@@ -4,7 +4,7 @@ import type { Session } from "@supabase/supabase-js";
 import { AppError, LOGIN_LOST } from "./errors";
 import { lookupMeta } from "./lookup";
 import { GENRES, parseLink } from "./songs";
-import { ADMIN_EMAIL, supabase } from "./supabase";
+import { ADMIN_EMAIL, SONG_FILE_BUCKET, SONG_FILE_PREFIX, supabase } from "./supabase";
 
 export type Song = {
   id: number; url: string; provider: string; title: string; artist: string; genre: string;
@@ -103,10 +103,12 @@ export const adminApi = {
     if (error) fail(error);
     if (!data?.length) await nothingChanged("노래");
   },
-  async deleteSong(id: number) {
+  async deleteSong(id: number, url?: string) {
     const { data, error } = await supabase.from("songs").delete().eq("id", id).select("id");
     if (error) fail(error);
     if (!data?.length) await nothingChanged("노래");
+    // 올려 둔 파일이었다면 보관함에서도 지운다(못 지워도 노래는 이미 지워졌으니 넘어간다)
+    if (url?.startsWith(SONG_FILE_PREFIX)) await supabase.storage.from(SONG_FILE_BUCKET).remove([url.slice(SONG_FILE_PREFIX.length)]).catch(() => {});
   },
   async addFolder(name: string, parent_id: number | null) {
     const { error } = await supabase.from("folders").insert({ name: name.trim().slice(0, 30), parent_id });
@@ -125,6 +127,36 @@ export const adminApi = {
     if (!data?.length) await nothingChanged("폴더");
   },
 };
+
+export const MAX_FILE_MB = 20;
+const FILE_TYPES: Record<string, string> = { mp3: "audio/mpeg", m4a: "audio/mp4", aac: "audio/aac", wav: "audio/wav", ogg: "audio/ogg", oga: "audio/ogg", opus: "audio/ogg", flac: "audio/flac" };
+const extOf = (name: string) => (name.split(".").pop() ?? "").toLowerCase();
+
+/** 고른 파일을 올려도 되는지 미리 본다. 안 되면 화면에 보여 줄 문장을, 되면 빈 글자를 돌려준다. */
+export function checkSongFile(file: File): string {
+  if (!FILE_TYPES[extOf(file.name)]) return "mp3, m4a, wav, flac, ogg 같은 오디오 파일만 올릴 수 있어요";
+  if (file.size > MAX_FILE_MB * 1024 * 1024) return `파일이 너무 커요. ${MAX_FILE_MB}MB 이하로 올려 주세요`;
+  if (file.size === 0) return "빈 파일이에요. 다른 파일을 골라 주세요";
+  return "";
+}
+
+/** 오디오 파일을 보관함에 올리고, 누구나 들을 수 있는 주소를 돌려준다. 파일 이름은 무작위로 새로 짓는다. */
+export async function uploadSongFile(file: File): Promise<string> {
+  const bad = checkSongFile(file);
+  if (bad) throw new AppError(bad);
+  const type = FILE_TYPES[extOf(file.name)];
+  const name = `${crypto.randomUUID()}.${extOf(file.name)}`;
+  const { error } = await supabase.storage.from(SONG_FILE_BUCKET).upload(name, new File([file], name, { type }), { contentType: type, cacheControl: "31536000" });
+  if (error) {
+    const m = error.message ?? "";
+    if (/maximum allowed size|too large/i.test(m)) throw new AppError(`파일이 너무 커요. ${MAX_FILE_MB}MB 이하로 올려 주세요`);
+    if (/mime|not supported/i.test(m)) throw new AppError("올릴 수 없는 파일이에요");
+    if (/row-level security|unauthorized|403/i.test(m)) throw new AppError("파일을 너무 자주 올렸거나 저장 공간이 가득 찼어요. 잠시 뒤 다시 해 주세요");
+    if (/fetch|network/i.test(m)) throw new AppError("네트워크에 연결할 수 없어요");
+    throw new AppError("파일을 올리지 못했어요. 잠시 뒤 다시 시도해 주세요");
+  }
+  return supabase.storage.from(SONG_FILE_BUCKET).getPublicUrl(name).data.publicUrl;
+}
 
 /** 노래 추천(누구나). 제목을 비워 두면 링크에서 읽어 온 것을 쓴다. */
 export async function addSong(input: SongInput & { thumb?: string }) {
