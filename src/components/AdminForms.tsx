@@ -1,7 +1,7 @@
 // 관리자 전용 양식: 로그인, 폴더 만들기·고치기.
 import { useState, type FormEvent } from "react";
-import { Check, Trash2 } from "lucide-react";
-import { adminApi, type Folder } from "../lib/library";
+import { Check, ChevronDown, ChevronUp, Trash2 } from "lucide-react";
+import { adminApi, stepFolder, type Folder } from "../lib/library";
 import { ownerApiError } from "../lib/errors";
 import { Field, IconButton } from "./ui";
 
@@ -40,7 +40,7 @@ function movableTargets(folders: Folder[], selfId?: number) {
   return out;
 }
 
-export function FolderForm({ folder, parentId, folders, onDone }: { folder?: Folder; parentId: number | null; folders: Folder[]; onDone: (message: string) => void }) {
+export function FolderForm({ folder, parentId, folders, onDone, onReorder }: { folder?: Folder; parentId: number | null; folders: Folder[]; onDone: (message: string) => void; onReorder: (ids: number[]) => void }) {
   const [name, setName] = useState(folder?.name ?? "");
   const [parent, setParent] = useState(String((folder ? folder.parent_id : parentId) ?? ""));
   const [error, setError] = useState("");
@@ -74,6 +74,19 @@ export function FolderForm({ folder, parentId, folders, onDone }: { folder?: Fol
           {movableTargets(folders, folder?.id).map(f => <option key={f.id} value={f.id}>{f.label}</option>)}
         </select>
       </Field>
+      {folder && (() => {
+        // 끌어서 바꾸기 어려운 화면(휴대폰)에서도 순서를 바꿀 수 있게 한 칸씩 옮기는 버튼. 같은 바깥 폴더 안에서만 움직인다.
+        const up = stepFolder(folders, folder.id, -1), down = stepFolder(folders, folder.id, 1);
+        return (
+          <div className="flex items-center justify-between" role="group" aria-label="표시 순서">
+            <span className="text-step--1 text-ink-3">표시 순서</span>
+            <div className="flex gap-1">
+              <IconButton label="한 칸 위로" disabled={!up || busy} onClick={() => up && onReorder(up)} className="bg-ground-2"><ChevronUp size={20} /></IconButton>
+              <IconButton label="한 칸 아래로" disabled={!down || busy} onClick={() => down && onReorder(down)} className="bg-ground-2"><ChevronDown size={20} /></IconButton>
+            </div>
+          </div>
+        );
+      })()}
       {error && <p className="text-step--1 text-danger" role="alert">{error}</p>}
       {folder && armed && <p className="text-step--1 text-ink-2">안의 노래는 지워지지 않고 위 폴더로 올라가요.</p>}
       <div className="flex items-center justify-between">

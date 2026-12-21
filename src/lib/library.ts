@@ -28,6 +28,31 @@ export function folderLabel(folders: Folder[], id: number | null): string {
   return names.join(GENRE_SEP);
 }
 
+/** 같은 바깥 폴더 안에 있는 폴더들(화면에 보이는 순서). */
+const siblingIds = (folders: Folder[], id: number) => {
+  const parent = folders.find(f => f.id === id)?.parent_id ?? null;
+  return folders.filter(f => f.parent_id === parent).map(f => f.id);
+};
+
+/** 폴더 하나를 다른 폴더(같은 바깥 폴더 안) 앞이나 뒤로 옮긴 새 순서. 옮길 수 없거나 그대로면 null. */
+export function placeFolder(folders: Folder[], id: number, targetId: number, place: "before" | "after"): number[] | null {
+  const all = siblingIds(folders, id);
+  if (id === targetId || !all.includes(targetId)) return null;
+  const rest = all.filter(x => x !== id);
+  rest.splice(rest.indexOf(targetId) + (place === "after" ? 1 : 0), 0, id);
+  return rest.every((x, i) => x === all[i]) ? null : rest;
+}
+
+/** 폴더를 한 칸 위(-1)나 아래(1)로 옮긴 새 순서. 맨 끝이면 null. */
+export function stepFolder(folders: Folder[], id: number, dir: -1 | 1): number[] | null {
+  const all = siblingIds(folders, id);
+  const i = all.indexOf(id), j = i + dir;
+  if (i < 0 || j < 0 || j >= all.length) return null;
+  const next = [...all];
+  [next[i], next[j]] = [next[j], next[i]];
+  return next;
+}
+
 /** 장르로 고를 수 있는 폴더: 안쪽 폴더가 없는 폴더만, 폴더 나무 순서대로. 안쪽 폴더가 있으면 "바깥 - 안쪽" 으로 적는다. */
 export function genreOptions(folders: Folder[], also?: number | null): { id: number; label: string }[] {
   const out: { id: number; label: string }[] = [];
@@ -76,12 +101,22 @@ export function useLibrary() {
     } catch { setError("목록을 불러오지 못했어요"); }
   }, []);
   useEffect(() => { void reload(); }, [reload]);
+  // 폴더를 끌어 순서를 바꿨을 때, 서버 답을 기다리지 않고 화면의 순서를 먼저 바꾼다
+  const setFolderOrder = useCallback((ids: number[]) => setData(d => {
+    if (!d) return d;
+    const wanted = new Set(ids);
+    const slots = d.folders.flatMap((f, i) => (wanted.has(f.id) ? [i] : []));
+    const byId = new Map(d.folders.map(f => [f.id, f]));
+    const folders = [...d.folders];
+    ids.forEach((id, k) => { if (byId.has(id) && slots[k] !== undefined) folders[slots[k]] = byId.get(id)!; });
+    return { ...d, folders };
+  }), []);
   // 장르는 노래가 들어 있는 폴더의 이름 길을 따른다(폴더 이름을 바꾸거나 옮겨도 바로 따라간다)
   const songs = useMemo(
     () => (data?.songs ?? []).map(s => (s.folder_id === null ? s : { ...s, genre: folderLabel(data!.folders, s.folder_id) || s.genre })),
     [data],
   );
-  return { songs, folders: data?.folders ?? [], loading: !data && !error, error, reload };
+  return { songs, folders: data?.folders ?? [], loading: !data && !error, error, reload, setFolderOrder };
 }
 
 const isAdmin = (s: Session | null) => s?.user.app_metadata?.role === "admin";
@@ -152,6 +187,11 @@ export const adminApi = {
     const { data, error } = await supabase.from("folders").update(row).eq("id", id).select("id");
     if (error) fail(error);
     if (!data?.length) await nothingChanged("폴더");
+  },
+  /** 같은 바깥 폴더 안의 폴더 번호를 새 표시 순서대로 보낸다. */
+  async reorderFolders(ids: number[]) {
+    const { error } = await supabase.rpc("reorder_folders", { p_ids: ids });
+    if (error) fail(error);
   },
   async deleteFolder(id: number) {
     const { data, error } = await supabase.from("folders").delete().eq("id", id).select("id");

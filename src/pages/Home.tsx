@@ -105,6 +105,12 @@ export default function Home({ startLogin = false }: { startLogin?: boolean }) {
     try { await adminApi.editSong(songId, { folder_id: folderId, ...(folderId === null ? {} : { genre: folderLabel(lib.folders, folderId) }) }); say("옮겼어요"); void lib.reload(); } catch (e) { say(ownerApiError(e)); }
   };
 
+  const reorderFolders = async (ids: number[]) => {
+    lib.setFolderOrder(ids);
+    try { await adminApi.reorderFolders(ids); say("순서를 바꿨어요"); } catch (e) { say(ownerApiError(e)); }
+    void lib.reload();
+  };
+
   const current = folder === null ? null : lib.folders.find(f => f.id === folder) ?? null;
   const title = needle ? "검색 결과" : current?.name ?? "전체";
 
@@ -117,7 +123,7 @@ export default function Home({ startLogin = false }: { startLogin?: boolean }) {
         {admin && <IconButton label="새 폴더" onClick={() => setOpen({ kind: "folder", parent: folder })}><FolderPlus size={18} /></IconButton>}
       </div>
       <FolderTree folders={lib.folders} counts={counts} active={folder} admin={admin} onPick={pickFolder}
-        onEdit={f => { setDrawer(false); setOpen({ kind: "folder", folder: f, parent: f.parent_id }); }} onDropSong={moveSong} />
+        onEdit={f => { setDrawer(false); setOpen({ kind: "folder", folder: f, parent: f.parent_id }); }} onDropSong={moveSong} onReorder={reorderFolders} />
     </>
   );
 
@@ -184,7 +190,7 @@ export default function Home({ startLogin = false }: { startLogin?: boolean }) {
 
       {open?.kind === "add" && <Sheet title="노래 추천" onClose={() => setOpen(null)}><SongForm folders={lib.folders} foldersState={lib.error ? "error" : lib.loading ? "loading" : "ready"} popularTags={popularTags} onDone={done} /></Sheet>}
       {open?.kind === "edit" && <Sheet title="노래 고치기" onClose={() => setOpen(null)}><SongForm song={open.song} folders={lib.folders} foldersState={lib.error ? "error" : lib.loading ? "loading" : "ready"} popularTags={popularTags} onDone={done} /></Sheet>}
-      {open?.kind === "folder" && <Sheet title={open.folder ? "폴더 고치기" : "새 폴더"} onClose={() => setOpen(null)}><FolderForm folder={open.folder} parentId={open.parent} folders={lib.folders} onDone={done} /></Sheet>}
+      {open?.kind === "folder" && <Sheet title={open.folder ? "폴더 고치기" : "새 폴더"} onClose={() => setOpen(null)}><FolderForm folder={open.folder} parentId={open.parent} folders={lib.folders} onDone={done} onReorder={reorderFolders} /></Sheet>}
       {open?.kind === "login" && <Sheet title="관리자" onClose={() => setOpen(null)}><LoginForm onLogin={login} onDone={() => { setOpen(null); say("관리자로 들어왔어요"); }} /></Sheet>}
 
       {toast && <p role="status" className="fixed inset-x-0 bottom-28 z-50 mx-auto w-fit max-w-[90vw] rounded-full bg-ink px-4 py-2 text-step--1 text-on-accent shadow-3">{toast}</p>}
